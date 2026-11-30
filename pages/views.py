@@ -43,7 +43,11 @@ class WatchlistView(LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         watchlist, _ = Watchlist.objects.get_or_create(user=self.request.user)
-        symbols = list(watchlist.stocks.values_list("ticker_code", flat=True))
+        symbols = list(
+            WatchlistItem.objects.filter(watchlist=watchlist)
+            .order_by("added_at")
+            .values_list("stock__ticker_code", flat=True)
+        )
         context["stocks"] = (
             attach_asset_types(get_market_snapshot(symbols)) if symbols else []
         )
