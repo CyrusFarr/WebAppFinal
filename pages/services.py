@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import yfinance as yf
 from django.core.cache import cache
@@ -108,3 +109,44 @@ def attach_asset_types(rows):
         row["asset_type"] = code
         row["asset_type_label"] = Stock.AssetType(code).label
     return rows
+
+
+def search_stocks(query):
+    query = query.strip()
+
+    if not query:
+        return []
+
+    query_hash = hashlib.sha256(query.lower().encode()).hexdigest()
+    cache_key = f"stock_search_{query_hash}"
+
+    cached_data = cache.get(cache_key)
+
+    if cached_data is not None:
+        return cached_data
+
+    try:
+        search = yf.Search(query, max_results=10)
+    except Exception as e:
+        logger.warning("Error searching for %s: %s", query, e)
+        return []
+    results = []
+
+    for quote in search.quotes:
+        symbol = quote.get("symbol")
+
+        if not symbol:
+            continue
+
+        results.append(
+            {
+                "ticker_code": symbol,
+                "company": quote.get("shortname") or quote.get("longname") or symbol,
+                "quote_type": quote.get("quoteType"),
+                "exchange": quote.get("exchDisp"),
+            }
+        )
+
+    cache.set(cache_key, results, timeout=300)
+
+    return results
