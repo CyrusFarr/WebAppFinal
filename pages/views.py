@@ -44,7 +44,7 @@ class WatchlistView(LoginRequiredMixin, TemplateView):
         watchlist, _ = Watchlist.objects.get_or_create(user=self.request.user)
         symbols = list(
             WatchlistItem.objects.filter(watchlist=watchlist)
-            .order_by("added_at")
+            .order_by("-added_at")
             .values_list("stock__ticker_code", flat=True)
         )
         context["stocks"] = (
