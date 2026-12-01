@@ -1,9 +1,12 @@
 from django.test import TestCase, SimpleTestCase, override_settings
+from django.test import RequestFactory
 from django.urls import reverse
 from django.core.cache import cache
 from unittest.mock import patch
 from pages.services import search_stocks
+from pages.views import DashboardView
 import hashlib
+from types import SimpleNamespace
 
 
 class HomePageTests(TestCase):
@@ -15,6 +18,62 @@ class HomePageTests(TestCase):
     def test_home_page_content(self):
         response = self.client.get(reverse("home"))
         self.assertContains(response, "Welcome to PortfolioIQ")
+
+
+class DashboardSearchTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    def get_dashboard_context(self, query):
+        request = self.factory.get(reverse("dashboard"), {"q": query})
+        request.user = SimpleNamespace(is_authenticated=True)
+        view = DashboardView()
+        view.setup(request)
+        return view.get_context_data()
+
+    def test_search_results_render_add_to_watchlist_form(self):
+        request = self.factory.get(reverse("dashboard"), {"q": "Apple"})
+        request.user = SimpleNamespace(is_authenticated=True)
+        results = [{"ticker_code": "AAPL", "company": "Apple Inc"}]
+
+        with (
+            patch("pages.views.get_market_snapshot", return_value=[]),
+            patch("pages.views.attach_asset_types", return_value=[]),
+            patch("pages.views.search_stocks", return_value=results),
+        ):
+            response = DashboardView.as_view()(request)
+            response.render()
+
+        html = response.content.decode()
+        self.assertIn("Apple Inc", html)
+        self.assertIn('action="/watchlist/add/"', html)
+        self.assertIn('name="symbol" value="AAPL"', html)
+        self.assertIn('name="csrfmiddlewaretoken"', html)
+
+    def test_search_query_is_trimmed_and_passed_to_service(self):
+        results = [{"ticker_code": "AAPL", "company": "Apple Inc"}]
+        with (
+            patch("pages.views.get_market_snapshot", return_value=[]),
+            patch("pages.views.attach_asset_types", return_value=[]),
+            patch("pages.views.search_stocks", return_value=results) as mock_search,
+        ):
+            context = self.get_dashboard_context("  Apple  ")
+
+        mock_search.assert_called_once_with("Apple")
+        self.assertEqual(context["search_query"], "Apple")
+        self.assertEqual(context["search_results"], results)
+
+    def test_blank_search_does_not_call_service(self):
+        with (
+            patch("pages.views.get_market_snapshot", return_value=[]),
+            patch("pages.views.attach_asset_types", return_value=[]),
+            patch("pages.views.search_stocks") as mock_search,
+        ):
+            context = self.get_dashboard_context("   ")
+
+        mock_search.assert_not_called()
+        self.assertEqual(context["search_query"], "")
+        self.assertEqual(context["search_results"], [])
 
 
 @override_settings(
