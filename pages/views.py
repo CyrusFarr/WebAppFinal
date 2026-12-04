@@ -5,10 +5,16 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import TemplateView
 from .models import WatchlistItem, Watchlist, Stock
-from .services import attach_asset_types, get_market_snapshot, search_stocks
+from .services import (
+    attach_asset_types,
+    get_market_snapshot,
+    search_stocks,
+    get_stock_history,
+)
 from django.contrib.auth.mixins import (
     LoginRequiredMixin,
 )  # Redirects to login page if user is not logged in
+
 
 class HomePageView(TemplateView):
     """Displays the home page with a market snapshot and watchlist information."""
@@ -124,3 +130,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 def market_api_view(request):
     data = get_market_snapshot()
     return JsonResponse({"results": data})
+
+
+def stock_history(request, symbol):
+    period = request.GET.get("period", "1mo")
+    data = get_stock_history(symbol, period)
+    return JsonResponse(data)

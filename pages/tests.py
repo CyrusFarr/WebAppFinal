@@ -1,9 +1,12 @@
+from unittest.mock import patch, call
+from turtle import pd
+import pandas as pd
 from django.test import TestCase, SimpleTestCase, override_settings
 from django.test import RequestFactory
 from django.urls import reverse
 from django.core.cache import cache
-from unittest.mock import patch
 from pages.services import search_stocks
+from pages.services import get_stock_history
 from pages.views import DashboardView
 import hashlib
 from types import SimpleNamespace
@@ -142,7 +145,7 @@ class StockSearchTests(SimpleTestCase):
             mock_search.return_value.quotes = [
                 {
                     "symbol": "AAPL",
-                    "shortnmae": "Apple Inc",
+                    "shortname": "Apple Inc",
                 }
             ]
 
@@ -188,3 +191,294 @@ class StockSearchTests(SimpleTestCase):
             cache_key = f"stock_search_{query_hash}"
 
             self.assertIsNone(cache.get(cache_key))
+
+
+@override_settings(
+    CACHES={
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "stock-history-test-cache",
+        }
+    }
+)
+class StockHistoryTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_empty_symbol(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            result = get_stock_history("")
+            self.assertEqual(
+                result, {"symbol": "", "period": "1mo", "dates": [], "prices": []}
+            )
+
+            mock_ticker.assert_not_called()
+
+    def test_successful_history(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value.history.return_value = pd.DataFrame(
+                {
+                    "Close": [150.0, 152.0, 148.0],
+                },
+                index=pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+            )
+
+            result = get_stock_history("AAPL", period="1mo")
+            self.assertEqual(
+                result,
+                {
+                    "symbol": "AAPL",
+                    "period": "1mo",
+                    "dates": ["2024-01-01", "2024-01-02", "2024-01-03"],
+                    "prices": [150.0, 152.0, 148.0],
+                },
+            )
+
+            result = get_stock_history("AAPL", period="1mo")
+            self.assertEqual(
+                result,
+                {
+                    "symbol": "AAPL",
+                    "period": "1mo",
+                    "dates": ["2024-01-01", "2024-01-02", "2024-01-03"],
+                    "prices": [150.0, 152.0, 148.0],
+                },
+            )
+
+            mock_ticker.assert_called_once_with("AAPL")
+
+            mock_ticker.return_value.history.assert_called_once_with(
+                period="1mo", raise_errors=True
+            )
+
+    def test_symbol_normalization(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value.history.return_value = pd.DataFrame(
+                {
+                    "Close": [150.0],
+                },
+                index=pd.to_datetime(["2024-01-01"]),
+            )
+
+            result = get_stock_history("  aapl  ", period="1mo")
+            self.assertEqual(
+                result,
+                {
+                    "symbol": "AAPL",
+                    "period": "1mo",
+                    "dates": ["2024-01-01"],
+                    "prices": [150.0],
+                },
+            )
+
+            mock_ticker.assert_called_once_with("AAPL")
+
+    def test_empty_history(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value.history.return_value = pd.DataFrame()
+
+            result = get_stock_history("AAPL", period="1mo")
+            self.assertEqual(
+                result, {"symbol": "AAPL", "period": "1mo", "dates": [], "prices": []}
+            )
+
+            mock_ticker.assert_called_once_with("AAPL")
+
+    def test_missing_closing_prices(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value.history.return_value = pd.DataFrame(
+                {
+                    "Close": [150.0, float("nan"), 148.0],
+                },
+                index=pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+            )
+
+            result = get_stock_history("AAPL", period="1mo")
+            self.assertEqual(result["dates"], ["2024-01-01", "2024-01-03"])
+
+            self.assertEqual(result["prices"], [150.0, 148.0])
+
+            self.assertEqual(len(result["dates"]), len(result["prices"]))
+
+    def test_all_missing_closing_prices(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value.history.return_value = pd.DataFrame(
+                {
+                    "Close": [float("nan"), float("nan")],
+                },
+                index=pd.to_datetime(["2024-01-01", "2024-01-02"]),
+            )
+
+            result = get_stock_history("AAPL", period="1mo")
+            self.assertEqual(
+                result, {"symbol": "AAPL", "period": "1mo", "dates": [], "prices": []}
+            )
+
+            cache_input = "AAPL:1mo"
+            cache_key = (
+                "stock_history:" + hashlib.sha256(cache_input.encode()).hexdigest()
+            )
+            self.assertIsNone(cache.get(cache_key))
+
+    def test_invalid_period(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value.history.return_value = pd.DataFrame(
+                {
+                    "Close": [],
+                },
+                index=pd.to_datetime([]),
+            )
+
+            result = get_stock_history("AAPL", period="invalid")
+            self.assertEqual(
+                result, {"symbol": "AAPL", "period": "1mo", "dates": [], "prices": []}
+            )
+
+            mock_ticker.return_value.history.assert_called_once_with(
+                period="1mo", raise_errors=True
+            )
+
+            mock_ticker.assert_called_once_with("AAPL")
+
+    def test_cache_storage(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value.history.return_value = pd.DataFrame(
+                {
+                    "Close": [150.0, 152.0],
+                },
+                index=pd.to_datetime(["2024-01-01", "2024-01-02"]),
+            )
+
+            result = get_stock_history("AAPL", period="1mo")
+
+            cache_input = f"AAPL_1mo"
+            cache_key = (
+                "stock_history:" + hashlib.sha256(cache_input.encode()).hexdigest()
+            )
+
+            self.assertEqual(cache.get(cache_key), result)
+
+    def test_ticker_creation_exception(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.side_effect = Exception("Network error")
+
+            result = get_stock_history("AAPL", period="1mo")
+            self.assertEqual(
+                result, {"symbol": "AAPL", "period": "1mo", "dates": [], "prices": []}
+            )
+
+            mock_ticker.assert_called_once_with("AAPL")
+
+    def test_history_retrieval_exception(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value.history.side_effect = Exception("Network error")
+
+            result = get_stock_history("AAPL", period="1mo")
+            self.assertEqual(
+                result, {"symbol": "AAPL", "period": "1mo", "dates": [], "prices": []}
+            )
+
+    def test_cache_hit(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value.history.return_value = pd.DataFrame(
+                {
+                    "Close": [150.0, 152.0],
+                },
+                index=pd.to_datetime(["2024-01-01", "2024-01-02"]),
+            )
+
+            result1 = get_stock_history("AAPL", period="1mo")
+            result2 = get_stock_history("AAPL", period="1mo")
+
+            self.assertEqual(result1, result2)
+            self.assertEqual(result1["prices"], result2["prices"])
+            mock_ticker.assert_called_once_with("AAPL")
+            mock_ticker.return_value.history.assert_called_once_with(
+                period="1mo", raise_errors=True
+            )
+
+    def test_separate_cache_periods(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+
+            monthly_history = pd.DataFrame(
+                {
+                    "Close": [150.0, 152.0],
+                },
+                index=pd.to_datetime(["2024-01-01", "2024-01-02"]),
+            )
+
+            yearly_history = pd.DataFrame(
+                {
+                    "Close": [120.0, 135.0, 152.0],
+                },
+                index=pd.to_datetime(["2024-01-02", "2024-06-05", "2024-12-31"]),
+            )
+            mock_ticker.return_value.history.side_effect = [
+                monthly_history,
+                yearly_history,
+            ]
+
+            monthly_result1 = get_stock_history("AAPL", period="1mo")
+            yearly_result1 = get_stock_history("AAPL", period="1y")
+
+            monthly_result2 = get_stock_history("AAPL", period="1mo")
+            yearly_result2 = get_stock_history("AAPL", period="1y")
+
+            self.assertEqual(monthly_result1["prices"], [150.0, 152.0])
+            self.assertEqual(yearly_result1["prices"], [120.0, 135.0, 152.0])
+            self.assertEqual(monthly_result2["prices"], [150.0, 152.0])
+            self.assertEqual(yearly_result2["prices"], [120.0, 135.0, 152.0])
+            self.assertEqual(monthly_result1, monthly_result2)
+            self.assertEqual(yearly_result1, yearly_result2)
+
+            self.assertEqual(mock_ticker.call_count, 2)
+
+            self.assertEqual(mock_ticker.return_value.history.call_count, 2)
+
+            self.assertEqual(
+                mock_ticker.return_value.history.call_args_list,
+                [
+                    call(period="1mo", raise_errors=True),
+                    call(period="1y", raise_errors=True),
+                ],
+            )
+
+    def test_failed_requests_not_cached(self):
+        with patch("pages.services.yf.Ticker") as mock_ticker:
+
+            successful_history = pd.DataFrame(
+                {
+                    "Close": [150.0, 152.0],
+                },
+                index=pd.to_datetime(["2024-01-01", "2024-01-02"]),
+            )
+
+            mock_ticker.return_value.history.side_effect = [
+                Exception("Network error"),
+                successful_history,
+            ]
+
+            failed_result = get_stock_history("AAPL", period="1mo")
+
+            self.assertEqual(
+                failed_result,
+                {"symbol": "AAPL", "period": "1mo", "dates": [], "prices": []},
+            )
+
+            cache_input = "AAPL_1mo"
+
+            cache_key = (
+                "stock_history:" + hashlib.sha256(cache_input.encode()).hexdigest()
+            )
+
+            self.assertIsNone(cache.get(cache_key))
+
+            successful_result = get_stock_history("AAPL", period="1mo")
+            self.assertEqual(successful_result["prices"], [150.0, 152.0])
+            self.assertEqual(cache.get(cache_key), successful_result)
+
+            cached_result = get_stock_history("AAPL", period="1mo")
+            self.assertEqual(cached_result, successful_result)
+
+            self.assertEqual(mock_ticker.call_count, 2)
+            self.assertEqual(mock_ticker.return_value.history.call_count, 2)

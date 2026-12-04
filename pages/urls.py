@@ -6,6 +6,7 @@ from .views import (
     RemoveFromWatchlistView,
     WatchlistView,
     market_api_view,
+    stock_history,
 )
 
 urlpatterns = [
@@ -18,4 +19,5 @@ urlpatterns = [
         name="remove_from_watchlist",
     ),
     path("api/market/", market_api_view, name="market_api"),
+    path("api/stock/<str:symbol>/", stock_history, name="stock_history"),
 ]

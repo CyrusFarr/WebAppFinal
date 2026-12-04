@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import pandas as pd
 import yfinance as yf
 from django.core.cache import cache
 from .models import Stock
@@ -17,6 +18,19 @@ COMPANIES = {
     "MSFT": "Microsoft",
     "GOOG": "Alphabet",
     "NVDA": "Nvidia",
+}
+# Different History Periods for stock data retrieval
+VALID_HISTORY_PERIODS = {
+    "5d": "5 Days",
+    "1mo": "1 Month",
+    "3mo": "3 Months",
+    "6mo": "6 Months",
+    "1y": "1 Year",
+    "2y": "2 Years",
+    "5y": "5 Years",
+    "10y": "10 Years",
+    "ytd": "Year to Date",
+    "max": "Max",
 }
 
 
@@ -150,3 +164,44 @@ def search_stocks(query):
     cache.set(cache_key, results, timeout=300)
 
     return results
+
+
+def get_stock_history(symbol, period="1mo"):
+    symbol = symbol.strip().upper()
+    period = period.strip().lower()
+
+    if period not in VALID_HISTORY_PERIODS:
+        period = "1mo"  # Default to 1 month if invalid period is provided
+
+    if not symbol:
+        return {"symbol": symbol, "period": period, "dates": [], "prices": []}
+
+    cache_input = f"{symbol}_{period}"
+    cache_key = "stock_history:" + hashlib.sha256(cache_input.encode()).hexdigest()
+
+    cached_data = cache.get(cache_key)
+    if cached_data is not None:
+        return cached_data
+
+    try:
+        stock = yf.Ticker(symbol)
+        history = stock.history(period=period, raise_errors=True)
+    except Exception as e:
+        print(f"Error fetching history for {symbol}: {e}")
+
+        return {"symbol": symbol, "period": period, "dates": [], "prices": []}
+
+    if history.empty:
+        return {"symbol": symbol, "period": period, "dates": [], "prices": []}
+
+    history = history.dropna(subset=["Close"])
+
+    dates = pd.DatetimeIndex(history.index).strftime("%Y-%m-%d").tolist()
+    prices = history["Close"].tolist()
+
+    result = {"symbol": symbol, "period": period, "dates": dates, "prices": prices}
+
+    if prices:
+        cache.set(cache_key, result, timeout=300)
+
+    return result
