@@ -47,6 +47,11 @@
                                             Add to Watchlist
                                         </button>
                                     </form>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary view-chart-btn"
+                                            data-symbol="{{ result.ticker_code }}">
+                                        View Chart
+                                </button>
                                 </div>
                             </div>
                         </div>
@@ -58,43 +63,7 @@
         </section>
     {% endif %}
 
-    <div class="row g-3">
-        {% for stock in market_data %}
-        <div class="col-md-6">
-            <div class="card shadow-sm h-100">
-                <div class="card-body">
-                    <h5 class="card-title">
-                        {{ stock.display_name }} ({{ stock.ticker_code }})
-                    </h5>
-
-                    {% if stock.error %}
-                        <p>Price Unavailable</p>
-                        {% else %}
-                            <h3 class="card-text">
-                                $<span id="{{ stock.ticker_code|lower }}-price">{{ stock.price }}
-                                </span>
-                            </h3>
-
-                            <p class="{% if stock.is_positive %}text-success{% else %}text-danger{% endif %}">
-                                {{ stock.change }} ({{ stock.pct_change }}%)
-                            </p>
-                            {% endif %}
-
-                            <form method="POST" action="{% url 'add_to_watchlist' %}">
-                                {% csrf_token %}
-
-                                <input type="hidden" name="symbol"
-                                    value="{{ stock.ticker_code }}">
-
-                                <button type="submit" class="btn btn-sm btn-primary">
-                                    Add to Watchlist
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-            {% endfor %}
-        </div>
+    {% include "stock_history.html" %}
     </div>
 
 <script>
@@ -121,8 +90,4 @@
     };
 </script>
 
-<div id="stock-history-container">
-    <h2>Stock History</h2>
-    <canvas id="stockHistoryChart"></canvas>
-</div>
 {% endblock content %}
