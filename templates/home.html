@@ -62,4 +62,96 @@
       {% endfor %}
     </div>
   </section>
+  
+<section class="container mt-4">
+    <div id="stock-history-container">
+        <h2>Stock History</h2>
+        <p id="stockHistoryStatus" role="status"></p>
+        <canvas id="stockHistoryChart"></canvas>
+
+        <script>
+            async function fetchStockHistory(symbol, period = "1mo") {
+                const url = `/api/stock/${encodeURIComponent(symbol)}/?period=${encodeURIComponent(period)}`;
+
+                const response = await fetch(url);
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error: ${response.status}`);
+                }
+
+                return await response.json();
+            }
+
+            const ctx = document.getElementById("stockHistoryChart");
+            Chart.defaults.color = "#FFFFFF";
+            const stockChart = new Chart(ctx, {
+                type: "line",
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: "Stock Price",
+                        data: [],
+                        borderColor: "rgba(75, 192, 192, 1)",
+                        backgroundColor: "rgba(75, 192, 192, 0.2)",
+                        fill: true,
+                    }],
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: "top",
+                        },
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: "Date",
+                            },
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: "Price (USD)",
+                            },
+                        },
+                    },
+                },
+            });
+
+            async function loadStockChart(symbol, period = "1mo") {
+              const status = document.getElementById("stockHistoryStatus");
+              status.textContent = "Loading historical stock prices...";
+
+              try {
+                  const data = await fetchStockHistory(symbol, period);
+                  if (data.prices.length === 0) {
+                      status.textContent = "No historical data available.";
+                      stockChart.data.labels = [];
+                      stockChart.data.datasets[0].data = [];
+                      stockChart.data.datasets[0].label = `${data.symbol} Stock Price`;
+                      stockChart.update();
+                      return;
+                  }
+
+                  stockChart.data.labels = data.dates;
+                  stockChart.data.datasets[0].data = data.prices;
+                  stockChart.data.datasets[0].label = `${data.symbol} Stock Price`;
+
+                  stockChart.update();
+
+                  status.textContent = "";
+
+              } catch (error) {
+                  console.error("Error loading stock history:", error);
+              }
+            }
+
+            loadStockChart("AAPL");
+        </script>
+    </div>
+</section>
+
 {% endblock content %}

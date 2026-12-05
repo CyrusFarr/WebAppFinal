@@ -482,3 +482,65 @@ class StockHistoryTests(TestCase):
 
             self.assertEqual(mock_ticker.call_count, 2)
             self.assertEqual(mock_ticker.return_value.history.call_count, 2)
+
+
+class StockHistoryViewTests(TestCase):
+    def setUp(self):
+        self.url = reverse("stock_history", kwargs={"symbol": "AAPL"})
+
+    def test_successful_json_response(self):
+        expected_data = {
+            "symbol": "AAPL",
+            "period": "1mo",
+            "dates": ["2024-01-01", "2024-01-02", "2024-01-03"],
+            "prices": [150.0, 152.0, 148.0],
+        }
+        with patch("pages.views.get_stock_history") as mock_history:
+            mock_history.return_value = expected_data
+            response = self.client.get(self.url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), expected_data)
+            mock_history.assert_called_once_with("AAPL", "1mo")
+
+    def test_explicit_period(self):
+        expected_data = {
+            "symbol": "AAPL",
+            "period": "1y",
+            "dates": ["2023-01-01", "2023-06-01", "2023-12-31"],
+            "prices": [120.0, 135.0, 152.0],
+        }
+        with patch("pages.views.get_stock_history") as mock_history:
+            mock_history.return_value = expected_data
+            response = self.client.get(self.url, {"period": "1y"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), expected_data)
+            mock_history.assert_called_once_with("AAPL", "1y")
+
+    def test_empty_history_response(self):
+        expected_data = {
+            "symbol": "AAPL",
+            "period": "1mo",
+            "dates": [],
+            "prices": [],
+        }
+        with patch("pages.views.get_stock_history") as mock_history:
+            mock_history.return_value = expected_data
+            response = self.client.get(self.url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), expected_data)
+            mock_history.assert_called_once_with("AAPL", "1mo")
+
+    def test_json_content_type(self):
+        expected_data = {
+            "symbol": "AAPL",
+            "period": "1mo",
+            "dates": ["2024-01-01", "2024-01-02", "2024-01-03"],
+            "prices": [150.0, 152.0, 148.0],
+        }
+        with patch("pages.views.get_stock_history") as mock_history:
+            mock_history.return_value = expected_data
+            response = self.client.get(self.url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "application/json")
+            self.assertEqual(response.json(), expected_data)
+            mock_history.assert_called_once_with("AAPL", "1mo")
