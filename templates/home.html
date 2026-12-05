@@ -39,6 +39,11 @@
               <p class="fs-4 mb-1">${{ stock.price }}</p>
               <span class="{% if stock.is_positive %}text-success{% else %}text-danger{% endif %}">
                 {{ stock.change }} ({{ stock.pct_change }}%)
+              <button type="button"
+                      class="btn btn-sm btn-outline-primary view-chart-btn mt-2"
+                      data-symbol="{{ stock.ticker_code }}">
+                    View Chart
+              </button>
               </span>
             {% endif %}
 

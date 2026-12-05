@@ -39,6 +39,16 @@
                                             <small class="d-block text-muted">{{ result.exchange }}</small>
                                         {% endif %}
                                     </div>
+                                    {% if result.ticker_code in watchlist_symbols %}
+                                        <form method="post" action="{% url 'remove_from_watchlist' %}">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="symbol" value="{{ result.ticker_code }}">
+                                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                            <button type="submit" class="btn btn-sm btn-success">
+                                                In Watchlist
+                                            </button>
+                                        </form>
+                                    {% else %}
                                     <form method="post" action="{% url 'add_to_watchlist' %}">
                                         {% csrf_token %}
                                         <input type="hidden" name="symbol" value="{{ result.ticker_code }}">
@@ -47,6 +57,7 @@
                                             Add to Watchlist
                                         </button>
                                     </form>
+                                    {% endif %}
                                     <button type="button"
                                             class="btn btn-sm btn-outline-primary view-chart-btn"
                                             data-symbol="{{ result.ticker_code }}">
