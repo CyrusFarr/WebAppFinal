@@ -63,13 +63,33 @@
     </div>
   </section>
   
+<!-- Stock History Graphs -->  
 <section class="container mt-4">
     <div id="stock-history-container">
         <h2>Stock History</h2>
+        <br>
+        <br>
+        <div id="stockHistoryPeriods" class="d-flex flex-wrap gap-2 mb-3"
+             role= "group" aria-label="Historical time range">
+        <button type="button" class="btn btn-outline-light" data-period="5d">
+          5D
+        </button>
+        <button type="button" class="btn btn-outline-light" data-period="1mo">1M</button>
+        <button type="button" class="btn btn-outline-light" data-period="3mo">3M</button>
+        <button type="button" class="btn btn-outline-light" data-period="6mo">6M</button>
+        <button type="button" class="btn btn-outline-light" data-period="1y">1Y</button>
+        <button type="button" class="btn btn-outline-light" data-period="5y">5Y</button>
+        <button type="button" class="btn btn-outline-light" data-period="max">MAX</button>
+      </div>
         <p id="stockHistoryStatus" role="status"></p>
         <canvas id="stockHistoryChart"></canvas>
 
         <script>
+          let currentSymbol = "AAPL";
+          let currentPeriod = "1mo";
+          const periodButtons = document.querySelectorAll(
+            "#stockHistoryPeriods button[data-period]"
+          );
             async function fetchStockHistory(symbol, period = "1mo") {
                 const url = `/api/stock/${encodeURIComponent(symbol)}/?period=${encodeURIComponent(period)}`;
 
@@ -120,8 +140,11 @@
                     },
                 },
             });
-
+            <!-- This is the backbone of the graph retrieving data-->
             async function loadStockChart(symbol, period = "1mo") {
+              currentSymbol = symbol;
+              currentPeriod = period;
+
               const status = document.getElementById("stockHistoryStatus");
               status.textContent = "Loading historical stock prices...";
 
@@ -146,10 +169,20 @@
 
               } catch (error) {
                   console.error("Error loading stock history:", error);
+                  status.textContent = "Unable to load historical stock prices. Please try again.";
+                  stockChart.data.labels = [];
+                  stockChart.data.datasets[0].data = [];
+                  stockChart.data.datasets[0].label = `${symbol} Stock Price`;
+                  stockChart.update();
               }
             }
-
-            loadStockChart("AAPL");
+            periodButtons.forEach((button) => { 
+            button.addEventListener("click", () => {
+              const period = button.dataset.period;
+              loadStockChart(currentSymbol, period);
+              });
+          });
+          loadStockChart("AAPL");
         </script>
     </div>
 </section>
