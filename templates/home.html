@@ -4,7 +4,7 @@
 
 {% block content %}
   {% if user.is_authenticated %}
-    Welcome, {{ user.username }}.
+    <h1 class="ms-2 mt-2">Welcome, {{ user.username }}!</h1>
   {% else %}
     <h1 class="cal-sans mt-2 fade-slide-in text-center">Welcome to PortfolioIQ</h1>
     <!-- Container for clipart images when user is signed out -->

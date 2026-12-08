@@ -149,3 +149,17 @@ body {
 .home-main-text-3 {
     font-size: 1.4rem;
 }
+
+/* Make text on password change page to appear white */
+#password-change-form .form-text,
+#password-change-form .helptext,
+#password-change-form ul {
+    color: white;
+}
+
+/* Make text on signup form appear white */
+#signup-form .form-text,
+#signup-form .helptext,
+#signup-form ul {
+    color: white;
+}
