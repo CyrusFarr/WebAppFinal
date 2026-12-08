@@ -136,3 +136,16 @@ body {
     color: #f5f7fa;
     font-size: 1.25rem;
 }
+
+/* Text displayed on home page when user is logged out */
+.home-main-text {
+    font-size: 1.7rem;
+}
+
+.home-main-text-2 {
+    font-size: 1.6rem;
+}
+
+.home-main-text-3 {
+    font-size: 1.4rem;
+}
