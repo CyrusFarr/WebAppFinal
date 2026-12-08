@@ -39,7 +39,6 @@ class HomePageView(TemplateView):
             context["watchlist_symbols"] = set()
         return context
 
-
 class WatchlistView(LoginRequiredMixin, TemplateView):
     """Displays the user's watchlist with real-time stock data."""
 
@@ -47,17 +46,63 @@ class WatchlistView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        
+        sort = self.request.GET.get("sort", "first_added")
+        valid_sorts = {
+            "first_added",
+            "last_added",
+            "alphabetical",
+            "reverse_alphabetical",
+            "price_low",
+            "price_high",
+            "change_low",
+            "change_high",
+        }
+        if sort not in valid_sorts:
+            sort = "first_added"
+            
         watchlist, _ = Watchlist.objects.get_or_create(user=self.request.user)
-        symbols = list(
-            WatchlistItem.objects.filter(watchlist=watchlist)
-            .order_by("-added_at")
-            .values_list("stock__ticker_code", flat=True)
+        items = list(
+            WatchlistItem.objects.filter(watchlist=watchlist).select_related("stock")
         )
-        context["stocks"] = (
-            attach_asset_types(get_market_snapshot(symbols)) if symbols else []
+        symbols = [item.stock.ticker_code for item in items]
+        stocks = attach_asset_types(get_market_snapshot(symbols)) if symbols else []
+        items_by_symbol = {item.stock.ticker_code: item for item in items}
+        
+        if sort in {"last_added", "first_added"}:
+            stocks.sort(
+                key=lambda stock: items_by_symbol[stock["ticker_code"]].added_at,
+                reverse=sort == "last_added",
+            )
+        elif sort in {"alphabetical", "reverse_alphabetical"}:
+            stocks.sort(
+                key=lambda stock: (
+                    stock["company"].casefold(),
+                    stock["ticker_code"].casefold(),
+                ),
+                reverse=sort == "reverse_alphabetical",
+            )
+        else:
+            field, direction = {
+                "price_low": ("price_value", 1),
+                "price_high": ("price_value", -1),
+                "change_low": ("pct_change_value", 1),
+                "change_high": ("pct_change_value", -1),
+            }[sort]
+            stocks.sort(
+                key=lambda stock: (
+                    stock.get(field) is None,
+                    (stock.get(field) or 0) * direction,
+                    stock["ticker_code"].casefold(),
+                )
+            )
+        
+        context["stocks"] = stocks
+        context["sort"] = sort
+        context["market_last_updated"] = (
+            stocks[0].get("last_updated") if stocks else None
         )
         return context
-
 
 class AddToWatchlistView(LoginRequiredMixin, View):
     """Add a stock to the user's watchlist."""
