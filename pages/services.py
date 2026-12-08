@@ -4,6 +4,7 @@ import pandas as pd
 import yfinance as yf
 from django.core.cache import cache
 from .models import Stock
+from django.utils import timezone
 
 # Set up a logger for this module
 logger = logging.getLogger(__name__)
@@ -85,6 +86,8 @@ def get_market_snapshot(symbols=None):
                         "price": f"{price:,.2f}",
                         "change": f"{change:+,.2f}",  # Adds '+' sign for positive gains
                         "pct_change": f"{pct_change:+,.2f}",
+                        "price_value": float(price),
+                        "pct_change_value": float(pct_change),
                         "is_positive": change >= 0,
                         "error": False,
                     }
@@ -101,6 +104,11 @@ def get_market_snapshot(symbols=None):
         except Exception as e:
             logger.warning("Error fetching %s: %s", symbol, e)
             results.append({"company": company, "ticker_code": symbol, "error": True})
+
+    # Adds a timestamp for when the data was fetched
+    fetched_at = timezone.now()
+    for row in results:
+        row["last_updated"] = fetched_at
 
     # checks if at least one ticker succeeded before caching the results to avoid caching a full error response
     if any(not item["error"] for item in results):
