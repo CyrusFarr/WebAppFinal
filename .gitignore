@@ -5,3 +5,11 @@ __pycache__/
 *.pyc
 db.sqlite3
 .env
+
+#Generated static files
+staticfiles/
+
+#Environment variables and secrets
+.env
+.env.*
+!.env.example
