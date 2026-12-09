@@ -1,15 +1,16 @@
 from unittest.mock import patch, call
 from turtle import pd
 import pandas as pd
+from django.contrib.auth import get_user_model
 from django.test import TestCase, SimpleTestCase, override_settings
 from django.test import RequestFactory
 from django.urls import reverse
 from django.core.cache import cache
+from pages.models import Stock, Watchlist, WatchlistItem
 from pages.services import search_stocks
 from pages.services import get_stock_history
 from pages.views import DashboardView
 import hashlib
-from types import SimpleNamespace
 
 
 class HomePageTests(TestCase):
@@ -23,20 +24,59 @@ class HomePageTests(TestCase):
         self.assertContains(response, "Welcome to PortfolioIQ")
 
 
-class DashboardSearchTests(SimpleTestCase):
+class WatchlistChartNavigationTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.user = user_model.objects.create_user(
+            username="chart-user", password="test-password"
+        )
+        self.client.force_login(self.user)
+
+    def test_dashboard_uses_requested_symbol_for_initial_chart(self):
+        with (
+            patch("pages.views.get_market_snapshot", return_value=[]),
+            patch("pages.views.attach_asset_types", return_value=[]),
+            patch("pages.views.search_stocks", return_value=[]),
+        ):
+            response = self.client.get(reverse("dashboard"), {"symbol": "msft"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["chart_symbol"], "MSFT")
+        self.assertContains(response, 'data-initial-symbol="MSFT"')
+
+    def test_watchlist_renders_dashboard_chart_link_for_each_stock(self):
+        stock = Stock.objects.create(ticker_code="MSFT", display_name="Microsoft")
+        watchlist = Watchlist.objects.create(user=self.user)
+        WatchlistItem.objects.create(watchlist=watchlist, stock=stock)
+        snapshot = [{"ticker_code": "MSFT", "company": "Microsoft", "error": True}]
+
+        with (
+            patch("pages.views.get_market_snapshot", return_value=snapshot),
+            patch("pages.views.attach_asset_types", side_effect=lambda rows: rows),
+        ):
+            response = self.client.get(reverse("watchlist"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'href="/dashboard/?symbol=MSFT"')
+
+
+class DashboardSearchTests(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
+        self.user = get_user_model().objects.create_user(
+            username="dashboard-test-user", password="test-password"
+        )
 
     def get_dashboard_context(self, query):
         request = self.factory.get(reverse("dashboard"), {"q": query})
-        request.user = SimpleNamespace(is_authenticated=True)
+        request.user = self.user
         view = DashboardView()
         view.setup(request)
         return view.get_context_data()
 
     def test_search_results_render_add_to_watchlist_form(self):
         request = self.factory.get(reverse("dashboard"), {"q": "Apple"})
-        request.user = SimpleNamespace(is_authenticated=True)
+        request.user = self.user
         results = [{"ticker_code": "AAPL", "company": "Apple Inc"}]
 
         with (
