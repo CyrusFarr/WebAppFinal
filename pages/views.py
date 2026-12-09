@@ -167,6 +167,9 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         query = self.request.GET.get("q", "").strip()
         context["search_query"] = query
         context["search_results"] = search_stocks(query) if query else []
+        context["chart_symbol"] = (
+            self.request.GET.get("symbol", "AAPL").strip().upper() or "AAPL"
+        )
         context["watchlist_symbols"] = set(
             WatchlistItem.objects.filter(watchlist__user=self.request.user).values_list(
                 "stock__ticker_code", flat=True
