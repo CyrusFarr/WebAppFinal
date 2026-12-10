@@ -2,6 +2,7 @@ import hashlib
 import logging
 import pandas as pd
 import yfinance as yf
+from yfinance import EquityQuery, FundQuery, ETFQuery
 from django.core.cache import cache
 from .models import Stock
 from django.utils import timezone
@@ -116,21 +117,44 @@ def get_market_snapshot(symbols=None):
 
     return results
 
+def _resolve_quote_type(quote_type):
+  """Map Yahoo quoteType ('EQUITY', 'ETF', 'MUTUALFUND') to a Stock.AssetType value."""
+  if not quote_type:
+    return None
+
+  normalized = quote_type.upper()
+  if normalized == "EQUITY":
+    return Stock.AssetType.STOCK
+
+  for choice in Stock.AssetType:
+    if (
+        choice.name.replace("_", "") == normalized
+        or choice.label.upper().replace(" ", "") == normalized
+    ):
+      return choice.value
+  return None
+
 
 def attach_asset_types(rows):
-    symbols = [row["ticker_code"] for row in rows]
-    stored = dict(
-        Stock.objects.filter(ticker_code__in=symbols).values_list(
-            "ticker_code", "asset_type"
-        )
-    )
-    for row in rows:
-        code = stored.get(
-            row["ticker_code"], Stock.infer_asset_type(row["ticker_code"])
-        )
-        row["asset_type"] = code
-        row["asset_type_label"] = Stock.AssetType(code).label
-    return rows
+  symbols = [row["ticker_code"] for row in rows]
+  stored = dict(
+      Stock.objects.filter(ticker_code__in=symbols).values_list(
+          "ticker_code", "asset_type"
+      )
+  )
+  for row in rows:
+    ticker = row["ticker_code"]
+    if ticker in stored:
+      code = stored[ticker]
+    else:
+      code = _resolve_quote_type(
+          row.get("quote_type")
+      ) or Stock.infer_asset_type(ticker)
+
+    row["asset_type"] = code
+    row["asset_type_label"] = Stock.AssetType(code).label
+  return rows
+
 
 
 def search_stocks(query):
@@ -213,3 +237,183 @@ def get_stock_history(symbol, period="1mo"):
         cache.set(cache_key, result, timeout=300)
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# Market screener
+# ---------------------------------------------------------------------------
+
+# Predefined Yahoo screens. Keys must match yf.PREDEFINED_SCREENER_QUERIES.
+PREDEFINED_SCREENS = {
+    "day_gainers": "Top gainers",
+    "day_losers": "Top losers",
+    "most_actives": "Most active",
+    "most_shorted_stocks": "Most shorted",
+}
+
+# Custom screens built with EquityQuery. Sorting is set here, not by the caller.
+CUSTOM_SCREENS = {
+    "largest_market_cap": {
+        "label": "Largest market cap",
+        "query": EquityQuery("and", [
+            EquityQuery("eq", ["region", "us"]),
+            EquityQuery("gte", ["intradaymarketcap", 2_000_000_000]),
+        ]),
+        "sort_field": "intradaymarketcap",
+        "sort_asc": False,
+    },
+    "top_mutual_funds": {
+        "label": "Top mutual funds",
+        "query": FundQuery("and",[
+            FundQuery("is-in", ["performanceratingoverall", 4, 5]),
+            FundQuery("lt", ["initialinvestment", 100_001]),
+        ]),
+        "sort_field": "percentchange",
+        "sort_asc": False,
+    },
+    "high_yield_bond": {
+        "label": "High yield bonds",
+        "query": FundQuery("and", [
+            FundQuery("eq", ["categoryname", "High Yield Bond"]),
+            FundQuery("is-in", ["performanceratingoverall", 4, 5]),
+        ]),
+        "sort_field": "fundnetassets",
+        "sort_asc": False,
+    },
+    "largest_etfs": {
+        "label": "Largest US ETFs",
+        "query": ETFQuery("and", [
+            ETFQuery("eq", ["region", "us"]),
+            ETFQuery("gt", ["intradayprice", 10]),
+            ETFQuery("is-in", ["performanceratingoverall", 4, 5]),
+        ]),
+        "sort_field": "fundnetassets",
+        "sort_asc": False,
+    },
+    "top_etfs_us": {
+        "label": "Top US ETFs",
+        "query": ETFQuery("and", [
+            ETFQuery("eq", ["region", "us"]),
+            ETFQuery("gt", ["intradayprice", 10]),
+            ETFQuery("is-in", ["performanceratingoverall", 4, 5]),
+        ]),
+        "sort_field": "fundnetassets",
+        "sort_asc": False,
+    },
+    "top_performing_etfs": {
+        "label": "Top performing ETFs",
+        "query": ETFQuery("and", [
+            ETFQuery("eq", ["region", "us"]),
+            ETFQuery("gt", ["intradayprice", 10]),
+            ETFQuery("is-in", ["performanceratingoverall", 4, 5]),
+        ]),
+        "sort_field": "percentchange",
+        "sort_asc": False,
+    },
+}
+
+
+QUOTE_TYPE_LABELS = {
+    "EQUITY": "Stock",
+    "ETF": "ETF",
+    "MUTUALFUND": "Mutual Fund",
+}
+
+
+def _quote_to_row(quote):
+  """Convert one raw Yahoo screener quote into a flat dictionary."""
+  return {
+      "symbol": quote.get("symbol"),
+      "name": (
+          quote.get("shortName")
+          or quote.get("longName")
+          or quote.get("symbol")
+      ),
+      "price": quote.get("regularMarketPrice"),
+      "change": quote.get("regularMarketChange"),
+      "change_pct": quote.get("regularMarketChangePercent"),
+      "volume": quote.get("regularMarketVolume"),
+      "market_cap": quote.get("marketCap") or quote.get("fundNetAssets"),
+      "quote_type": quote.get("quoteType"),
+  }
+
+
+
+def run_screen(key, size=50, count=None):
+  """Return rows from a predefined or custom screen, cached for 5 minutes."""
+  limit = count if count is not None else size
+
+  if key in PREDEFINED_SCREENS:
+    cache_key = f"screen_predefined_{key}_{limit}"
+    rows = cache.get(cache_key)
+    if rows:
+      return rows
+
+    try:
+      response = yf.screen(key, count=limit)
+    except Exception as e:
+      logger.warning("Error running predefined screen %s: %s", key, e)
+      return []
+
+  elif key in CUSTOM_SCREENS:
+    config = CUSTOM_SCREENS[key]
+    cache_key = f"screen_custom_{key}_{limit}"
+    rows = cache.get(cache_key)
+    if rows:
+      return rows
+
+    try:
+      response = yf.screen(
+          config["query"],
+          size=limit,
+          sortField=config["sort_field"],
+          sortAsc=config["sort_asc"],
+      )
+    except Exception as e:
+      logger.warning("Error running custom screen %s: %s", key, e)
+      return []
+  else:
+    return []
+
+  rows = [_quote_to_row(q) for q in response.get("quotes", [])]
+
+  if rows:
+    cache.set(cache_key, rows, timeout=300)
+  return rows
+
+
+def to_card(row):
+  """Convert a screener row into the dictionary format used by the market cards."""
+  symbol = row["symbol"]
+  name = row.get("name") or symbol
+  price = row.get("price")
+  change = row.get("change")
+  pct = row.get("change_pct")
+  quote_type = row.get("quote_type")
+  default_label = QUOTE_TYPE_LABELS.get(quote_type, "Stock")
+
+  if price is None or change is None or pct is None:
+    return {
+        "company": name,
+        "ticker_code": symbol,
+        "quote_type": quote_type,
+        "asset_type_label": default_label,
+        "is_index": symbol.startswith("^"),
+        "error": True,
+    }
+
+  return {
+      "company": name,
+      "display_name": name,
+      "ticker_code": symbol,
+      "quote_type": quote_type,
+      "asset_type_label": default_label,
+      "is_index": symbol.startswith("^"),
+      "error": False,
+      "price": f"{price:,.2f}",
+      "change": f"{change:+,.2f}",
+      "pct_change": f"{pct:+,.2f}",
+      "price_value": float(price),
+      "pct_change_value": float(pct),
+      "is_positive": change >= 0,
+  }

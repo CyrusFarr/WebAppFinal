@@ -10,6 +10,9 @@ from .services import (
     get_market_snapshot,
     search_stocks,
     get_stock_history,
+    run_screen,
+    run_screen,
+    to_card,
 )
 from django.contrib.auth.mixins import (
     LoginRequiredMixin,
@@ -17,27 +20,75 @@ from django.contrib.auth.mixins import (
 
 
 class HomePageView(TemplateView):
-    """Displays the home page with a market snapshot and watchlist information."""
+  """Displays the home page with a market snapshot and watchlist information."""
 
-    template_name = "home.html"
+  template_name = "home.html"
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["market_data"] = attach_asset_types(
-            get_market_snapshot(
-                ["^GSPC", "^DJI", "^IXIC", "^RUT", "AAPL", "MSFT", "GOOG", "NVDA"]
-            )
-        )
+  @staticmethod
+  def _chunk(items, size=4):
+    return [items[i : i + size] for i in range(0, len(items), size)]
 
-        if self.request.user.is_authenticated:
-            context["watchlist_symbols"] = set(
-                Watchlist.objects.filter(user=self.request.user).values_list(
-                    "stocks__ticker_code", flat=True
-                )
-            )
-        else:
-            context["watchlist_symbols"] = set()
-        return context
+  def get_context_data(self, **kwargs):
+    context = super().get_context_data(**kwargs)
+    context["sections"] = [
+        (
+            "Top gainers",
+            self._chunk([to_card(r) for r in run_screen("day_gainers", count=12)]),
+        ),
+        (
+            "Top losers",
+            self._chunk([to_card(r) for r in run_screen("day_losers", count=12)]),
+        ),
+        (
+            "Most active",
+            self._chunk([to_card(r) for r in run_screen("most_actives", count=12)]),
+        ),
+        (
+            "Most shorted stocks",
+            self._chunk(
+                [to_card(r) for r in run_screen("most_shorted_stocks", count=12)]
+            ),
+        ),
+        (
+            "Largest market cap",
+            self._chunk(
+                [to_card(r) for r in run_screen("largest_market_cap", count=12)]
+            ),
+        ),
+        (
+            "Top mutual funds",
+            self._chunk(
+                [to_card(r) for r in run_screen("top_mutual_funds", count=12)]
+            ),
+        ),
+        (
+            "High yield bonds",
+            self._chunk(
+                [to_card(r) for r in run_screen("high_yield_bond", count=12)]
+            ),
+        ),
+        (
+            "Top US ETFs",
+            self._chunk([to_card(r) for r in run_screen("top_etfs_us", count=12)]),
+        ),
+        (
+            "Top performing ETFs",
+            self._chunk(
+                [to_card(r) for r in run_screen("top_performing_etfs", count=12)]
+            ),
+        ),
+    ]
+
+    if self.request.user.is_authenticated:
+      context["watchlist_symbols"] = set(
+          Watchlist.objects.filter(user=self.request.user).values_list(
+              "stocks__ticker_code", flat=True
+          )
+      )
+    else:
+      context["watchlist_symbols"] = set()
+    return context
+
 
 class WatchlistView(LoginRequiredMixin, TemplateView):
     """Displays the user's watchlist with real-time stock data."""

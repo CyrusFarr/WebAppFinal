@@ -38,50 +38,49 @@
     </div>
   {% endif %}
 
+  <!-- Screener sections: sorted lists from Yahoo -->
+  {% for title, slides in sections %}
+    <section class="container mt-4">
+<div class="d-flex justify-content-between align-items-center screener-header-strip px-3 py-2 mb-3 shadow-sm">
+  <h2 class="h5 fw-bold mb-0">{{ title }}</h2>
+  {% if slides|length > 1 %}
+    <div>
+      <button class="btn btn-sm btn-outline-light"
+              type="button"
+              data-bs-target="#carousel-{{ forloop.counter }}"
+              data-bs-slide="prev">
+        &lsaquo; Prev
+      </button>
+      <button class="btn btn-sm btn-outline-light"
+              type="button"
+              data-bs-target="#carousel-{{ forloop.counter }}"
+              data-bs-slide="next">
+        Next &rsaquo;
+      </button>
+    </div>
+  {% endif %}
+</div>
 
-  <!-- Market Data Cards-->
-  <section class="container mt-4">
-    <h2>Market Overview</h2>
-    <div class="row">
-      {% for stock in market_data %}
-        <div class="col-md-3">
-          <div class="card mb-4 p-3 shadow-sm">
-            <h5 class="mb-0">{{ stock.company }}</h5>
-            <small class="text-muted mb-2">{{ stock.ticker_code }} · {{ stock.asset_type_label }}</small>
-            {% if stock.error %}
-              <span class="text-muted">Unavailable</span>
-            {% else %}
-              <p class="fs-4 mb-1">${{ stock.price }}</p>
-              <span class="{% if stock.is_positive %}text-success{% else %}text-danger{% endif %}">
-                {{ stock.change }} ({{ stock.pct_change }}%)
-              <button type="button"
-                      class="btn btn-sm btn-outline-primary view-chart-btn mt-2"
-                      data-symbol="{{ stock.ticker_code }}">
-                    View Chart
-              </button>
-              </span>
-            {% endif %}
 
-
-            <!-- Watchlist Toggle Button (authenticated users, tickers) -->
-            {% if user.is_authenticated %}
-              <form method="post" class="mt-2"
-                    action="{% if stock.ticker_code in watchlist_symbols %}{% url 'remove_from_watchlist' %}{% else %}{% url 'add_to_watchlist' %}{% endif %}">
-                {% csrf_token %}
-                <input type="hidden" name="symbol" value="{{ stock.ticker_code }}">
-                <input type="hidden" name="next" value="{{ request.path }}">
-                {% if stock.ticker_code in watchlist_symbols %}
-                  <button type="submit" class="btn btn-sm btn-outline-danger w-100">Remove from Watchlist</button>
-                {% else %}
-                  <button type="submit" class="btn btn-sm btn-primary w-100">+ Add to Watchlist</button>
-                {% endif %}
-              </form>
-            {% endif %}
+      {% if slides %}
+        <div id="carousel-{{ forloop.counter }}" class="carousel slide" data-bs-ride="false">
+          <div class="carousel-inner">
+            {% for slide in slides %}
+              <div class="carousel-item {% if forloop.first %}active{% endif %}">
+                <div class="row">
+                  {% for stock in slide %}
+                    {% include "_market_card.html" %}
+                  {% endfor %}
+                </div>
+              </div>
+            {% endfor %}
           </div>
         </div>
-      {% endfor %}
-    </div>
-  </section>
+      {% else %}
+        <p class="text-muted">No data available right now.</p>
+      {% endif %}
+    </section>
+  {% endfor %}
 
   {% include "stock_history.html" %}
   

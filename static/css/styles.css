@@ -89,6 +89,28 @@ body {
     animation-delay: 3s;
 }
 
+/* Dark screener section header strip with #f5f7fa outline */
+.screener-header-strip {
+    background: linear-gradient(90deg, #0d2b52 0%, #143c70 100%) !important;
+    color: #f5f7fa !important;
+    border: 2px solid #f5f7fa !important;
+    border-left: 6px solid #6610f2 !important;
+    border-radius: 0.5rem;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.screener-header-strip .btn-outline-light {
+    border: 1.5px solid #f5f7fa;
+    color: #f5f7fa;
+    font-weight: 600;
+}
+
+.screener-header-strip .btn-outline-light:hover {
+    background-color: #f5f7fa;
+    color: #071a33;
+}
+
+
 .watchlist-page {
     padding-top: 2rem;
     padding-bottom: 3rem;
