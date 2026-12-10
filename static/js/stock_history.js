@@ -1,13 +1,50 @@
 const initialSymbol = document.getElementById("stock-history-container")
     .dataset.initialSymbol || "AAPL";
-let primarySymbol = initialSymbol.toUpperCase();
-let currentSymbols = [primarySymbol];
+const MAX_CHART_SYMBOLS = 5;
+const CHART_SYMBOLS_STORAGE_KEY = "portfolioiq.stockHistory.symbols";
+const navigationParams = new URLSearchParams(window.location.search);
+const resetChartOnLoad = navigationParams.get("reset_chart") === "1";
+const comparisonSymbol = navigationParams.get("compare_symbol");
+
+function getStoredSymbols() {
+    try {
+        const storedSymbols = JSON.parse(localStorage.getItem(CHART_SYMBOLS_STORAGE_KEY));
+        if (!Array.isArray(storedSymbols)) {
+            return null;
+        }
+
+        const symbols = [...new Set(
+            storedSymbols
+                .filter((symbol) => typeof symbol === "string")
+                .map((symbol) => symbol.trim().toUpperCase())
+                .filter(Boolean)
+        )].slice(0, MAX_CHART_SYMBOLS);
+        return symbols.length ? symbols : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+let currentSymbols = resetChartOnLoad
+    ? [initialSymbol.toUpperCase()]
+    : getStoredSymbols() || [initialSymbol.toUpperCase()];
+let startupStatusMessage = "";
+if (comparisonSymbol) {
+    const comparison = StockHistoryUtils.mergeSymbols(
+        currentSymbols,
+        comparisonSymbol,
+        MAX_CHART_SYMBOLS
+    );
+    currentSymbols = comparison.symbols;
+    if (comparison.exceeded) {
+        startupStatusMessage = `Compare up to ${MAX_CHART_SYMBOLS} tickers total.`;
+    }
+}
+let primarySymbol = currentSymbols[0];
 let currentPeriod = "1mo";
 let currentMode = "price";
 let currentSeries = [];
 let latestRequestId = 0;
-
-const MAX_CHART_SYMBOLS = 5;
 const datasetColors = [
     "#36A2EB",
     "#FF6384",
@@ -99,7 +136,7 @@ const stockChart = new Chart(ctx, {
     },
 });
 
-async function loadStockChart(symbols, period = currentPeriod) {
+async function loadStockChart(symbols, period = currentPeriod, statusMessage = "") {
     const requestId = ++latestRequestId;
     currentSymbols = [...new Set(
         (Array.isArray(symbols) ? symbols : [symbols])
@@ -110,6 +147,19 @@ async function loadStockChart(symbols, period = currentPeriod) {
     if (currentSymbols.length === 0) {
         currentSymbols = [primarySymbol];
     }
+
+    primarySymbol = currentSymbols[0];
+    try {
+        localStorage.setItem(
+            CHART_SYMBOLS_STORAGE_KEY,
+            JSON.stringify(currentSymbols)
+        );
+    } catch (error) {
+        console.warn("Unable to persist stock chart symbols:", error);
+    }
+
+    document.getElementById("stockHistoryAddToChart").disabled =
+        currentSymbols.length >= MAX_CHART_SYMBOLS;
 
     currentPeriod = period;
     updateActivePeriodButton();
@@ -145,11 +195,11 @@ async function loadStockChart(symbols, period = currentPeriod) {
                 ? []
                 : [currentSymbols[index]]
         ));
-        status.textContent = currentSeries.length === 0
+        status.textContent = statusMessage || (currentSeries.length === 0
             ? "No historical data available for these tickers."
             : unavailableSymbols.length
                 ? `No data available for: ${unavailableSymbols.join(", ")}`
-                : "";
+            : "");
     } catch (error) {
         if (requestId !== latestRequestId) {
             return;
@@ -264,4 +314,15 @@ document.getElementById("stockHistoryClearComparisons").addEventListener("click"
     loadStockChart([primarySymbol]);
 });
 
-loadStockChart(currentSymbols);
+if (resetChartOnLoad || comparisonSymbol) {
+    navigationParams.delete("reset_chart");
+    navigationParams.delete("compare_symbol");
+    const remainingQuery = navigationParams.toString();
+    window.history.replaceState(
+        {},
+        "",
+        `${window.location.pathname}${remainingQuery ? `?${remainingQuery}` : ""}${window.location.hash}`
+    );
+}
+
+loadStockChart(currentSymbols, currentPeriod, startupStatusMessage);
