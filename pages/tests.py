@@ -57,7 +57,11 @@ class WatchlistChartNavigationTests(TestCase):
             response = self.client.get(reverse("watchlist"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'href="/dashboard/?symbol=MSFT"')
+        self.assertContains(
+            response,
+            'href="/dashboard/?symbol=MSFT&amp;reset_chart=1"',
+        )
+        self.assertContains(response, 'href="/dashboard/?compare_symbol=MSFT"')
 
 
 class DashboardSearchTests(TestCase):
